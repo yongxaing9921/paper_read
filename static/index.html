@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Paper Translator - 论文翻译</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- ═══ Upload State ═══ -->
+  <div id="upload-state">
+    <h1>Paper Translator</h1>
+    <p class="subtitle">上传 PDF 论文，获取中文翻译，原文与译文并排对照阅读</p>
+
+    <div id="drop-zone">
+      <div class="drop-content">
+        <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="1.5">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+          <polyline points="14 2 14 8 20 8"/>
+        </svg>
+        <p>拖拽 PDF 文件到此处，或点击选择文件</p>
+        <input type="file" id="file-input" accept=".pdf" hidden>
+        <button id="select-btn" class="btn-secondary">选择文件</button>
+      </div>
+    </div>
+
+    <div id="api-key-section">
+      <label for="api-key">智谱 API Key</label>
+      <input type="password" id="api-key" placeholder="例如: xxx.yyy" autocomplete="off">
+      <p class="hint">你的 API Key 仅用于翻译请求，不会存储在服务器上</p>
+    </div>
+
+    <div id="selected-file" style="display:none">
+      <span id="file-name"></span>
+      <button id="translate-btn" class="btn-primary">开始翻译</button>
+    </div>
+
+    <div id="upload-notes-entry">
+      <button id="upload-notes-btn" class="btn-secondary btn-sm btn-icon">📝 查看我的笔记</button>
+    </div>
+
+    <div id="history-section">
+      <h3>翻译历史</h3>
+      <div id="history-list"></div>
+      <div id="history-empty" style="display:none">
+        <p>暂无翻译记录</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══ Loading State ═══ -->
+  <div id="loading-state" style="display:none">
+    <div id="progress-container">
+      <h2>翻译中...</h2>
+      <div id="progress-bar-track"><div id="progress-bar-fill"></div></div>
+      <p id="progress-text">0 / 0 页</p>
+    </div>
+  </div>
+
+  <!-- ═══ Translation View ═══ -->
+  <div id="translation-view" style="display:none">
+    <div id="toolbar">
+      <h2 id="result-title"></h2>
+      <div class="toolbar-actions">
+        <button id="sync-btn" class="btn-secondary btn-sm" title="将译文页数与原文同步">同步翻页</button>
+        <button id="new-translate-btn" class="btn-secondary btn-sm">新论文</button>
+      </div>
+    </div>
+    <div id="paper-container">
+      <div class="column" id="column-original">
+        <div class="column-header">
+          <span>原文</span>
+          <div class="page-nav">
+            <button class="nav-btn" id="orig-prev" title="上一页">←</button>
+            <span class="nav-info" id="orig-page-info">1 / 1</span>
+            <button class="nav-btn" id="orig-next" title="下一页">→</button>
+          </div>
+        </div>
+        <div class="column-content" id="content-original"></div>
+      </div>
+      <div class="column" id="column-translation">
+        <div class="column-header">
+          <span>译文</span>
+          <div class="page-nav">
+            <button class="nav-btn" id="trans-prev" title="上一页">←</button>
+            <span class="nav-info" id="trans-page-info">1 / 1</span>
+            <button class="nav-btn" id="trans-next" title="下一页">→</button>
+          </div>
+        </div>
+        <div class="column-content" id="content-translation"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══ Notes View ═══ -->
+  <div id="notes-view" style="display:none">
+    <div id="notes-toolbar">
+      <button id="back-to-trans" class="btn-secondary btn-sm">← 返回</button>
+      <div class="notes-doc-filter">
+        <label for="notes-doc-select">文档:</label>
+        <select id="notes-doc-select"></select>
+      </div>
+      <div class="notes-actions">
+        <button id="clear-doc-notes" class="btn-danger btn-sm">清空本文档笔记</button>
+      </div>
+    </div>
+    <div id="notes-list"></div>
+    <div id="notes-empty" style="display:none">
+      <p>暂无笔记。在翻译页面选中译文文字即可添加笔记。</p>
+    </div>
+  </div>
+
+  <!-- ═══ Translation Confirm Modal ═══ -->
+  <div id="confirm-modal-overlay" style="display:none">
+    <div id="confirm-modal">
+      <div class="confirm-modal-header">
+        <h3>翻译确认</h3>
+        <button id="confirm-modal-close" class="modal-close">&times;</button>
+      </div>
+
+      <!-- Step 1: Full or Select -->
+      <div id="confirm-step-1" class="confirm-step">
+        <p class="confirm-info">共 <strong id="confirm-total-pages">0</strong> 页</p>
+        <p class="confirm-question">是否全文翻译？</p>
+        <div class="confirm-actions">
+          <button id="confirm-full-btn" class="btn-primary">全文翻译</button>
+          <button id="confirm-select-btn" class="btn-secondary">选页翻译</button>
+        </div>
+      </div>
+
+      <!-- Step 2: Page Selection Grid -->
+      <div id="confirm-step-2" class="confirm-step" style="display:none">
+        <p class="confirm-subtitle">选择要翻译的页面（点击选择/取消）</p>
+        <div id="page-grid" class="page-grid"></div>
+        <div class="confirm-selection-bar">
+          <span id="selected-pages-label">已选: 无</span>
+          <button id="select-all-btn" class="btn-secondary btn-sm">全选</button>
+          <button id="clear-select-btn" class="btn-secondary btn-sm">清空</button>
+        </div>
+        <div class="confirm-actions">
+          <button id="confirm-back-btn" class="btn-secondary">返回</button>
+          <button id="confirm-start-btn" class="btn-primary">开始翻译</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══ History Loading Overlay ═══ -->
+  <div id="history-loading-overlay" style="display:none">
+    <div id="history-loading-box">
+      <div class="spinner"></div>
+      <p>正在加载翻译...</p>
+    </div>
+  </div>
+
+  <!-- ═══ Note Modal (overlay) ═══ -->
+  <div id="note-modal-overlay" style="display:none">
+    <div id="note-modal">
+      <div class="note-modal-header">
+        <h3>添加笔记</h3>
+        <button id="note-modal-close" class="modal-close">&times;</button>
+      </div>
+      <div class="note-modal-body">
+        <label>选中的文字</label>
+        <div id="note-selected-text" class="note-selected-preview"></div>
+        <label for="note-input">笔记内容</label>
+        <textarea id="note-input" rows="4" placeholder="写下你的笔记..."></textarea>
+      </div>
+      <div class="note-modal-footer">
+        <button id="note-save-btn" class="btn-primary">保存</button>
+        <button id="note-cancel-btn" class="btn-secondary">取消</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>
